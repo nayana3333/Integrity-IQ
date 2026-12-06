@@ -11,18 +11,19 @@ plagiarism scanner: two courses with very different assignment styles (a
 creative-writing course vs. a lab-report course, say) end up with
 differently calibrated models because their instructors' feedback differs.
 """
+
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from app.fusion import FEATURE_NAMES, RiskFusionModel
 
 
 class FeedbackLoopAgent:
-    def __init__(self, get_fusion_model):
+    def __init__(self, get_fusion_model: Callable[[str], RiskFusionModel]):
         self._get_fusion_model = get_fusion_model
 
-    def retrain_course(
-        self, course_id: str, labeled_components: list[tuple[dict[str, float], str]]
-    ) -> dict:
+    def retrain_course(self, course_id: str, labeled_components: list[tuple[dict[str, float], str]]) -> dict:
         """labeled_components: list of (components_dict, verdict) where verdict
         is "confirmed" or "false_positive", pulled from InstructorVerdict rows
         joined against the SimilarityFlag/Submission components snapshot taken

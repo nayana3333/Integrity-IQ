@@ -7,13 +7,14 @@ detection core can be unit-tested and reused - by the FastAPI backend, by
 the agent tools in app.agents, and by the offline evaluation harness in
 eval/ - without needing a running server or database.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.ai_detector import AITextDetector
-from app.embeddings import SimilarityMatch, VectorStore
+from app.embeddings import SimilarityMatch, VectorStore, anchored_similarity
 from app.fusion import RiskFusionModel, RiskReport
 from app.ingestion.parser import chunk_text
 from app.stylometry import DriftResult, StyleProfile
@@ -30,6 +31,9 @@ class DetectionResult:
     ai_proba: float
     ai_features: dict[str, float]
     style_drift: DriftResult
+    # Which backends produced this result - surfaced in the UI so a score is never
+    # presented without saying how it was computed.
+    backends: dict[str, str | bool]
 
 
 class DetectionPipeline:
@@ -60,10 +64,14 @@ class DetectionPipeline:
 
         # 1. Semantic similarity against every other submission in the course.
         similarity_matches = self._vector_store.find_similar(
-            chunks, course_id=course_id, exclude_submission_id=submission_id
+            chunks,
+            course_id=course_id,
+            exclude_submission_id=submission_id,
+            exclude_student_id=student_id,  # re-using your own phrasing is not copying a classmate
         )
+        threshold = self._vector_store.embedder.match_threshold
         max_similarity = max(
-            (m.similarity for matches in similarity_matches.values() for m in matches),
+            (anchored_similarity(m.similarity, threshold) for matches in similarity_matches.values() for m in matches),
             default=0.0,
         )
         flagged_chunk_ratio = len(similarity_matches) / len(chunks) if chunks else 0.0
@@ -82,14 +90,15 @@ class DetectionPipeline:
             max_similarity=max_similarity,
             flagged_chunk_ratio=flagged_chunk_ratio,
             ai_proba=ai_proba,
-            style_drift=min(style_drift.drift_score, 5.0) * style_drift.confidence,
+            style_drift=style_drift.evidence(),
         )
 
         # 5. Index this submission's chunks for future comparisons, and fold
-        # it into the student's style baseline. NOTE: this optimistically
-        # assumes the submission is genuine; if an instructor later confirms
-        # misconduct, call `exclude_from_baseline` (see app.db integration)
-        # to avoid the baseline being poisoned by ghostwritten text.
+        # it into the student's style baseline. This optimistically assumes the
+        # submission is genuine; if an instructor later *confirms* misconduct,
+        # the service layer rebuilds the baseline without it (see
+        # app.services.style.rebuild_style_profile), so a ghostwritten essay
+        # cannot poison the student's own fingerprint.
         self._vector_store.add_submission(course_id, submission_id, student_id, chunks)
         profile.update(text)
         self._save_profile(profile)
@@ -101,4 +110,10 @@ class DetectionPipeline:
             ai_proba=ai_proba,
             ai_features=ai_features,
             style_drift=style_drift,
+            backends={
+                "embedder": self._vector_store.embedder.name,
+                "ai_detector": self._ai_detector.label,
+                "ai_calibrated": self._ai_detector.is_calibrated,
+                "fusion_calibrated": risk_report.is_calibrated,
+            },
         )

@@ -8,6 +8,7 @@ deeper web search if similarity is borderline", or a "route to a
 course-specific explanation style" branch - are graph nodes/conditional
 edges away, not a rewrite.
 """
+
 from __future__ import annotations
 
 from typing import TypedDict
@@ -16,7 +17,7 @@ from langgraph.graph import END, StateGraph
 
 from app.pipeline import DetectionPipeline, DetectionResult
 
-from .explain import ExplanationAgent
+from .explain import ExplanationAgent, Report
 
 
 class IntegrityCheckState(TypedDict):
@@ -26,8 +27,10 @@ class IntegrityCheckState(TypedDict):
     student_label: str
     assignment_title: str
     text: str
+    student_names: dict[str, str]
+    ai_is_calibrated: bool
     detection_result: DetectionResult | None
-    report: str | None
+    report: Report | None
 
 
 def _build_graph(pipeline: DetectionPipeline, explainer: ExplanationAgent):
@@ -45,7 +48,11 @@ def _build_graph(pipeline: DetectionPipeline, explainer: ExplanationAgent):
     def explain_node(state: IntegrityCheckState) -> dict:
         result: DetectionResult = state["detection_result"]
         report = explainer.generate_report(
-            result, state["student_label"], state["assignment_title"]
+            result,
+            state["student_label"],
+            state["assignment_title"],
+            student_names=state["student_names"],
+            ai_is_calibrated=state["ai_is_calibrated"],
         )
         return {"report": report}
 
@@ -67,6 +74,8 @@ def run_integrity_check(
     student_label: str,
     assignment_title: str,
     text: str,
+    student_names: dict[str, str] | None = None,
+    ai_is_calibrated: bool = True,
 ) -> IntegrityCheckState:
     compiled_graph = _build_graph(pipeline, explainer)
     return compiled_graph.invoke(
@@ -77,6 +86,8 @@ def run_integrity_check(
             "student_label": student_label,
             "assignment_title": assignment_title,
             "text": text,
+            "student_names": student_names or {},
+            "ai_is_calibrated": ai_is_calibrated,
             "detection_result": None,
             "report": None,
         }

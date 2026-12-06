@@ -1,0 +1,65 @@
+# Render Blueprint - one click: Postgres + API + dashboard, all on free plans.
+# Render dashboard -> New -> Blueprint -> pick this repo. Details: deploy/DEPLOY.md
+#
+# Free-tier facts this file is designed around:
+#   * 512 MB RAM per service  -> the API runs the lightweight backends (no PyTorch).
+#   * ephemeral disk          -> every piece of state lives in Postgres.
+#   * services sleep when idle -> the dashboard waits for the API to wake (see dashboard/app.py).
+#   * free Postgres expires after 30 days -> export what you need or upgrade the plan.
+
+databases:
+  - name: integrity-iq-db
+    plan: free
+    region: oregon
+    databaseName: integrity_iq
+    user: integrity_iq
+
+services:
+  - type: web
+    name: integrity-iq-api
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: integrity-iq-db
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      # Detection backends that fit in 512 MB. See "Deployment profiles" in the README.
+      - key: EMBEDDING_BACKEND
+        value: lexical
+      - key: AI_DETECTOR_BACKEND
+        value: lite
+      # "auto" = IBM Granite when the two WATSONX_* values below are set, otherwise a built-in template.
+      - key: GRANITE_BACKEND
+        value: auto
+      - key: WATSONX_API_KEY
+        sync: false
+      - key: WATSONX_PROJECT_ID
+        sync: false
+      - key: WATSONX_URL
+        value: https://us-south.ml.cloud.ibm.com
+
+  - type: web
+    name: integrity-iq-dashboard
+    runtime: python
+    plan: free
+    region: oregon
+    buildCommand: pip install -r requirements-dashboard.txt
+    startCommand: streamlit run dashboard/app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      # Public URL of the API service above. If Render gives the API a different
+      # subdomain (names are global), change this in the dashboard's Environment tab.
+      - key: API_BASE_URL
+        value: https://integrity-iq-api.onrender.com

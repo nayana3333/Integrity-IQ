@@ -1,20 +1,41 @@
+# Local stack: Postgres + API + dashboard.   cp .env.example .env   &&   docker compose up --build
+# Dashboard: http://localhost:8501   API docs: http://localhost:8000/docs
 services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: integrity_iq
+      POSTGRES_PASSWORD: integrity_iq
+      POSTGRES_DB: integrity_iq
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U integrity_iq -d integrity_iq"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   api:
     build:
       context: .
       dockerfile: deploy/Dockerfile.api
+      args:
+        REQUIREMENTS: ${REQUIREMENTS:-requirements.txt}
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=sqlite:////data/integrity_iq.db
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dev-secret-change-me}
-      - GRANITE_BACKEND=${GRANITE_BACKEND:-watsonx}
-      - WATSONX_API_KEY=${WATSONX_API_KEY}
-      - WATSONX_PROJECT_ID=${WATSONX_PROJECT_ID}
-      - WATSONX_URL=${WATSONX_URL:-https://us-south.ml.cloud.ibm.com}
-    volumes:
-      - api_data:/data
-      - vector_store_data:/app/vector_store_data
+      DATABASE_URL: postgresql+psycopg://integrity_iq:integrity_iq@db:5432/integrity_iq
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-dev-only-secret-change-me-0123456789}
+      EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-lexical}
+      AI_DETECTOR_BACKEND: ${AI_DETECTOR_BACKEND:-lite}
+      GRANITE_BACKEND: ${GRANITE_BACKEND:-auto}
+      WATSONX_API_KEY: ${WATSONX_API_KEY:-}
+      WATSONX_PROJECT_ID: ${WATSONX_PROJECT_ID:-}
+      WATSONX_URL: ${WATSONX_URL:-https://us-south.ml.cloud.ibm.com}
+    depends_on:
+      db:
+        condition: service_healthy
 
   dashboard:
     build:
@@ -23,10 +44,9 @@ services:
     ports:
       - "8501:8501"
     environment:
-      - API_BASE_URL=http://api:8000
+      API_BASE_URL: http://api:8000
     depends_on:
       - api
 
 volumes:
-  api_data:
-  vector_store_data:
+  pgdata:

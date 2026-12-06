@@ -6,6 +6,10 @@ secondaryBackgroundColor = "#141922"
 textColor = "#e6e8ee"
 font = "sans serif"
 
+[server]
+# Match the API's MAX_UPLOAD_MB default so the uploader shows the real limit.
+maxUploadSize = 5
+
 [client]
 toolbarMode = "minimal"
 

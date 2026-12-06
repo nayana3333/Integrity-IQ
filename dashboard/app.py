@@ -1,376 +1,172 @@
-"""Instructor-facing dashboard for IntegrityIQ.
+"""IntegrityIQ instructor dashboard - app shell.
 
-A thin Streamlit client over the FastAPI backend - deliberately has zero
-detection logic of its own, it only calls the API and renders what comes
-back. Keeping the UI dumb like this means the same backend could grow a
-React frontend later without touching app/ at all.
+A deliberately thin Streamlit client over the FastAPI backend: it holds no
+detection logic, it only calls the API (see `api_client.py`) and renders the
+results. The shell handles three cross-cutting concerns - waking a sleeping
+API, authentication, and course selection - then hands over to one of the
+pages in `views/`.
 
-Visual layer lives in `theme.py` (CSS injection + small HTML component
-helpers) so this file stays about data flow, not markup.
+Run with:  streamlit run dashboard/app.py   (API_BASE_URL points at the API)
 """
+
 from __future__ import annotations
 
-import os
-
-import pandas as pd
-import plotly.express as px
-import requests
 import streamlit as st
-from theme import empty_state, header, inject_css, severity_badge_html, stat_card
+from api_client import ApiError, ApiUnavailable, AuthExpired
+from components import course_dialog
+from state import API_BASE_URL, get_client, select_course, show_flash
+from theme import ASSETS, esc, inject_css
 
-API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000")
+st.set_page_config(page_title="IntegrityIQ", page_icon="🛡️", layout="wide", initial_sidebar_state="expanded")
 
-st.set_page_config(page_title="IntegrityIQ", page_icon="🛡️", layout="wide")
-inject_css()
-
-
-def api(method: str, path: str, **kwargs) -> requests.Response:
-    headers = kwargs.pop("headers", {})
-    if st.session_state.get("token"):
-        headers["Authorization"] = f"Bearer {st.session_state['token']}"
-    return requests.request(method, f"{API_BASE_URL}{path}", headers=headers, **kwargs)
+PAGES = [
+    st.Page("views/overview.py", title="Overview", icon=":material/dashboard:", default=True),
+    st.Page("views/analyze.py", title="Analyze", icon=":material/upload_file:"),
+    st.Page("views/submissions.py", title="Submissions", icon=":material/fact_check:"),
+    st.Page("views/style_trends.py", title="Style trends", icon=":material/show_chart:"),
+    st.Page("views/model.py", title="Risk model", icon=":material/tune:"),
+]
 
 
-def require_login():
-    st.markdown('<div class="iq-auth-wrap">', unsafe_allow_html=True)
+def brand_block(subtitle: str) -> None:
     st.markdown(
-        """
-        <div class="iq-auth-brand">
-            <div class="iq-mark">🛡️</div>
-            <h1>IntegrityIQ</h1>
-            <p>Adaptive academic-integrity assistant — instructor console</p>
-        </div>
-        """,
+        f'<div class="iq-auth-brand"><div class="iq-mark">🛡️</div><h1>IntegrityIQ</h1><p>{esc(subtitle)}</p></div>',
         unsafe_allow_html=True,
     )
 
-    with st.container(border=True):
-        tab_login, tab_register = st.tabs(["Log in", "Register"])
 
-        with tab_login:
-            with st.form("login_form"):
-                email = st.text_input("Email", placeholder="you@school.edu")
-                password = st.text_input("Password", type="password", placeholder="••••••••")
-                submitted = st.form_submit_button("Log in", type="primary", use_container_width=True)
-            if submitted:
-                resp = api("POST", "/auth/login", data={"username": email, "password": password})
-                if resp.status_code == 200:
-                    st.session_state["token"] = resp.json()["access_token"]
-                    st.session_state["email"] = email
-                    st.rerun()
-                else:
-                    st.error(resp.json().get("detail", "Login failed"))
-
-        with tab_register:
-            with st.form("register_form"):
-                name = st.text_input("Name", placeholder="Jane Doe")
-                reg_email = st.text_input("Email", key="reg_email", placeholder="you@school.edu")
-                reg_password = st.text_input(
-                    "Password", type="password", key="reg_password", placeholder="••••••••"
-                )
-                reg_submitted = st.form_submit_button(
-                    "Create account", type="primary", use_container_width=True
-                )
-            if reg_submitted:
-                resp = api(
-                    "POST",
-                    "/auth/register",
-                    json={"name": name, "email": reg_email, "password": reg_password},
-                )
-                if resp.status_code == 201:
-                    st.success("Account created — switch to the Log in tab.")
-                else:
-                    st.error(resp.json().get("detail", "Registration failed"))
-
-    st.markdown("</div>", unsafe_allow_html=True)
+def logout(notice: str | None = None) -> None:
+    st.session_state.clear()
+    if notice:
+        st.session_state["_auth_notice"] = notice
+    st.rerun()
 
 
-def _select_with_sticky_default(
-    label: str, options: dict[str, dict], session_key: str, create_label: str
-) -> str:
-    """A selectbox that re-selects the item just created/picked after a
-    st.rerun(), instead of silently resetting to `create_label` every time -
-    Streamlit selectboxes have no memory of their own across reruns, so
-    without this the sidebar looked broken (create succeeds, but the new
-    course/student never appears selected) even though the backend call
-    worked fine.
-    """
-    labels = [create_label, *options.keys()]
-    default_index = 0
-    selected_id = st.session_state.get(session_key)
-    if selected_id:
-        for i, item_label in enumerate(labels):
-            if item_label != create_label and options[item_label]["id"] == selected_id:
-                default_index = i
-                break
-    return st.selectbox(label, labels, index=default_index, label_visibility="collapsed")
+def ensure_api_ready(client) -> bool:
+    """Free-tier hosts sleep when idle; wait for the API instead of failing with a stack trace."""
+    if st.session_state.get("api_ready"):
+        return True
+    if client.is_up():
+        st.session_state["api_ready"] = True
+        return True
 
-
-def course_picker() -> dict | None:
-    resp = api("GET", "/courses")
-    courses = resp.json() if resp.status_code == 200 else []
-
-    with st.sidebar:
-        st.markdown("**:material/school: Course**")
-        options = {f"{c['code']} — {c['name']}": c for c in courses}
-        choice = _select_with_sticky_default(
-            "Select a course", options, "selected_course_id", "+ New course"
-        )
-
-        if choice == "+ New course":
-            with st.container(border=True):
-                code = st.text_input("Course code", placeholder="CS301", key="new_course_code")
-                name = st.text_input("Course name", placeholder="Intro to Algorithms", key="new_course_name")
-                if st.button("Create course", type="primary", use_container_width=True) and code and name:
-                    r = api("POST", "/courses", json={"code": code, "name": name})
-                    if r.status_code == 201:
-                        st.session_state["selected_course_id"] = r.json()["id"]
-                        st.session_state.pop("selected_student_id", None)
-                        st.rerun()
-                    else:
-                        st.error(r.text)
-            return None
-
-        selected = options[choice]
-        st.session_state["selected_course_id"] = selected["id"]
-        return selected
-
-
-def student_picker(course: dict) -> dict | None:
-    resp = api("GET", f"/courses/{course['id']}/students")
-    students = resp.json() if resp.status_code == 200 else []
-
-    with st.sidebar:
-        st.markdown("**:material/person: Student**")
-        options = {f"{s['name']} ({s['external_id']})": s for s in students}
-        choice = _select_with_sticky_default(
-            "Select a student", options, "selected_student_id", "+ New student"
-        )
-
-        if choice == "+ New student":
-            with st.container(border=True):
-                ext_id = st.text_input("Roll number / ID", placeholder="T001", key="new_student_id")
-                name = st.text_input("Full name", placeholder="Alex Rivera", key="new_student_name")
-                if st.button("Add student", type="primary", use_container_width=True) and ext_id and name:
-                    r = api(
-                        "POST",
-                        f"/courses/{course['id']}/students",
-                        json={"external_id": ext_id, "name": name},
-                    )
-                    if r.status_code == 201:
-                        st.session_state["selected_student_id"] = r.json()["id"]
-                        st.rerun()
-                    else:
-                        st.error(r.text)
-            return None
-
-        selected = options[choice]
-        st.session_state["selected_student_id"] = selected["id"]
-        return selected
-
-
-def tab_upload(course: dict, student: dict | None):
-    if student is None:
-        empty_state("👤", "Pick or add a student in the sidebar to start an integrity check.")
-        return
-
-    with st.container(border=True):
-        assignment_title = st.text_input("Assignment title", value="Assignment 1")
-        uploaded = st.file_uploader(
-            "Submission file", type=["pdf", "docx", "txt"], label_visibility="visible"
-        )
-        run = st.button(
-            ":material/search_insights: Run integrity check",
-            type="primary",
-            use_container_width=True,
-            disabled=uploaded is None,
-        )
-
-    if uploaded and run:
-        with st.spinner(
-            "Running similarity search, AI-detection, style analysis, and generating the report…"
-        ):
-            files = {"file": (uploaded.name, uploaded.getvalue())}
-            resp = api(
-                "POST",
-                f"/courses/{course['id']}/students/{student['id']}/submissions",
-                files=files,
-                params={"assignment_title": assignment_title},
-            )
-        if resp.status_code != 201:
-            st.error(resp.text)
-            return
-
-        st.markdown("#### Result")
-        render_submission_report(resp.json())
-
-
-def render_submission_report(result: dict):
-    comps = result.get("components") or {}
-    st.markdown(
-        '<div class="iq-stats">'
-        + stat_card("Risk score", f"{result['risk_probability']:.0%}")
-        + stat_card("Severity", severity_badge_html(result["severity"]))
-        + stat_card("Max similarity", f"{comps.get('max_similarity', 0):.0%}")
-        + stat_card("AI-text likelihood", f"{comps.get('ai_proba', 0):.0%}")
-        + "</div>",
-        unsafe_allow_html=True,
-    )
-
-    st.markdown(
-        f"""
-        <div class="iq-panel">
-            <div class="iq-panel-label">📄 Instructor report</div>
-            {result.get('explanation') or '<em>No report generated.</em>'}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    flags = result.get("similarity_flags") or []
-    if flags:
-        st.markdown(f"**:material/flag: Flagged passages** &nbsp;·&nbsp; {len(flags)} match(es)")
-        for flag in flags:
-            with st.expander(f"Chunk {flag['chunk_index']} — {flag['similarity']:.0%} similarity"):
-                c1, c2 = st.columns(2)
-                with c1:
-                    st.markdown('<div class="iq-diff-label">This submission</div>', unsafe_allow_html=True)
-                    st.markdown(f'<div class="iq-diff-text">{flag["query_text"]}</div>', unsafe_allow_html=True)
-                with c2:
-                    st.markdown(
-                        f'<div class="iq-diff-label">Matched student ({flag["matched_student_id"][:8]}…)</div>',
-                        unsafe_allow_html=True,
-                    )
-                    st.markdown(f'<div class="iq-diff-text">{flag["matched_text"]}</div>', unsafe_allow_html=True)
-
-
-def tab_flagged(course: dict):
-    resp = api("GET", f"/courses/{course['id']}/submissions")
-    submissions = resp.json() if resp.status_code == 200 else []
-    submissions = sorted(submissions, key=lambda s: s.get("risk_probability") or 0, reverse=True)
-
-    if not submissions:
-        empty_state("📭", "No submissions analyzed yet — upload one in the first tab.")
-        return
-
-    for sub in submissions:
-        badge = severity_badge_html(sub["severity"])
-        label = f"{sub['filename']}  ·  {sub.get('risk_probability', 0):.0%} risk"
-        with st.expander(label):
-            st.markdown(badge, unsafe_allow_html=True)
-            render_submission_report(sub)
-            c1, c2 = st.columns(2)
-            if c1.button(
-                ":material/check_circle: Confirm misconduct", key=f"confirm_{sub['id']}", use_container_width=True
-            ):
-                api("POST", f"/submissions/{sub['id']}/feedback", json={"verdict": "confirmed"})
-                st.success("Recorded.")
-            if c2.button(":material/cancel: False positive", key=f"fp_{sub['id']}", use_container_width=True):
-                api("POST", f"/submissions/{sub['id']}/feedback", json={"verdict": "false_positive"})
-                st.success("Recorded.")
-
-
-def tab_retrain(course: dict):
-    with st.container(border=True):
-        st.markdown("##### :material/model_training: Adaptive risk model")
-        st.caption(
-            "Once enough submissions have a confirmed/false-positive verdict, retraining "
-            "recalibrates how much this course's model trusts each signal — semantic "
-            "similarity, AI-text detection, and stylometric drift."
-        )
-        if st.button("Retrain now", type="primary"):
-            resp = api("POST", f"/courses/{course['id']}/retrain")
-            result = resp.json()
-            if result.get("trained"):
-                st.success(f"Retrained on {result['n_samples']} labeled submissions.")
-                st.json(result["learned_weights"])
+    _, centre, _ = st.columns([1, 2, 1])
+    with centre:
+        brand_block("Connecting to the server…")
+        with st.status("Waking the IntegrityIQ API…", expanded=True) as status:
+            note = st.empty()
+            note.write("Free hosting puts the server to sleep when idle - this usually takes under a minute.")
+            ready = client.wake(timeout=100, on_tick=lambda left: note.write(f"Still starting… (up to {left}s more)"))
+            if ready:
+                status.update(label="Connected", state="complete")
             else:
-                st.warning(result.get("reason", "Not enough data to retrain yet."))
-
-
-_PLOTLY_LAYOUT = {
-    "paper_bgcolor": "rgba(0,0,0,0)",
-    "plot_bgcolor": "rgba(0,0,0,0)",
-    "font": {"family": "Inter, sans-serif", "color": "#9099ab"},
-    "margin": {"l": 10, "r": 10, "t": 40, "b": 10},
-    "legend": {"bgcolor": "rgba(0,0,0,0)"},
-}
-
-
-def tab_style_trends(course: dict):
-    resp = api("GET", f"/courses/{course['id']}/submissions")
-    submissions = resp.json() if resp.status_code == 200 else []
-    rows = [
-        {
-            "submitted_at": s["submitted_at"],
-            "filename": s["filename"],
-            "style_drift": (s.get("components") or {}).get("style_drift"),
-            "student_id": s["student_id"],
-        }
-        for s in submissions
-        if (s.get("components") or {}).get("style_drift") is not None
-    ]
-    if not rows:
-        empty_state("📈", "No style-drift data yet.")
-        return
-
-    df = pd.DataFrame(rows)
-    fig = px.scatter(
-        df, x="submitted_at", y="style_drift", color="student_id", hover_data=["filename"],
-        color_discrete_sequence=["#6366f1", "#f472b6", "#22d3ee", "#facc15", "#4ade80"],
-    )
-    fig.update_traces(marker={"size": 11, "line": {"width": 1, "color": "#0b0e14"}})
-    fig.update_layout(**_PLOTLY_LAYOUT, xaxis_title=None, yaxis_title="Drift score")
-    fig.update_xaxes(gridcolor="rgba(255,255,255,0.06)")
-    fig.update_yaxes(gridcolor="rgba(255,255,255,0.06)")
-    st.plotly_chart(fig, use_container_width=True)
-
-
-def main():
-    if not st.session_state.get("token"):
-        require_login()
-        return
-
-    email = st.session_state.get("email", "")
-    initial = (email[:1] or "?").upper()
-    header(
-        "Instructor console",
-        right_html=(
-            f'<span class="iq-chip">'
-            f'<span style="width:20px;height:20px;border-radius:50%;background:var(--iq-primary);'
-            f'display:inline-flex;align-items:center;justify-content:center;font-size:11px;'
-            f'font-weight:700;color:white;">{initial}</span>{email}</span>'
-        ),
-    )
-
-    with st.sidebar:
-        if st.button(":material/logout: Log out", use_container_width=True):
-            st.session_state.clear()
+                status.update(label="Could not connect", state="error")
+        if ready:
+            st.session_state["api_ready"] = True
             st.rerun()
-        st.divider()
+        st.error(f"The API at {API_BASE_URL} is not responding.")
+        st.button("Try again", type="primary", on_click=st.rerun)
+    return False
 
-    course = course_picker()
-    if course is None:
-        empty_state("🏫", "Create or select a course in the sidebar to get started.")
+
+def auth_screen(client) -> None:
+    _, centre, _ = st.columns([1, 1.5, 1])
+    with centre:
+        brand_block("Adaptive academic-integrity assistant")
+        if notice := st.session_state.pop("_auth_notice", None):
+            st.info(notice)
+        with st.container(border=True):
+            login_tab, register_tab = st.tabs(["Log in", "Create account"])
+            with login_tab, st.form("login_form", border=False):
+                email = st.text_input("Email", placeholder="you@school.edu")
+                password = st.text_input("Password", type="password")
+                submitted = st.form_submit_button("Log in", type="primary", width="stretch")
+            if submitted:
+                _sign_in(client, email.strip(), password)
+            with register_tab, st.form("register_form", border=False):
+                name = st.text_input("Name", placeholder="Jane Doe")
+                new_email = st.text_input("Email", key="register_email", placeholder="you@school.edu")
+                new_password = st.text_input(
+                    "Password", type="password", key="register_password", help="At least 8 characters."
+                )
+                created = st.form_submit_button("Create account", type="primary", width="stretch")
+            if created:
+                try:
+                    client.register(name.strip(), new_email.strip(), new_password)
+                except ApiError as exc:
+                    st.error(str(exc))
+                else:
+                    _sign_in(client, new_email.strip(), new_password)
+
+
+def _sign_in(client, email: str, password: str) -> None:
+    if not email or not password:
+        st.error("Enter your email and password.")
+        return
+    try:
+        token = client.login(email, password)
+    except ApiError as exc:
+        st.error(str(exc))
+        return
+    st.session_state["token"] = token
+    st.session_state["email"] = email
+    st.rerun()
+
+
+def sidebar(client) -> None:
+    courses = client.courses()
+    with st.sidebar:
+        st.markdown("**Course**")
+        if courses:
+            ids = [c["id"] for c in courses]
+            wanted = st.session_state.get("course_id")
+            chosen = st.selectbox(
+                "Course",
+                courses,
+                index=ids.index(wanted) if wanted in ids else 0,
+                format_func=lambda c: f"{c['code']} — {c['name']}",
+                label_visibility="collapsed",
+            )
+            if chosen["id"] != wanted:
+                select_course(chosen["id"])
+            st.session_state["course"] = chosen
+        else:
+            st.session_state["course"] = None
+            st.caption("No courses yet.")
+        if st.button("New course", icon=":material/add:", width="stretch"):
+            course_dialog(client)
+        st.divider()
+        # A zero-width space after "@" stops Streamlit's markdown from auto-linking the address.
+        shown = esc(st.session_state.get("email", "")).replace("@", "@\u200b")
+        st.markdown(f'<span class="iq-chip">{shown}</span>', unsafe_allow_html=True)
+        if st.button("Log out", icon=":material/logout:", width="stretch"):
+            logout()
+
+
+def main() -> None:
+    client = get_client()
+    logged_in = bool(st.session_state.get("token"))
+    inject_css(hide_sidebar=not logged_in)
+    st.logo(str(ASSETS / "logo.svg"), size="large")
+
+    if not ensure_api_ready(client):
+        return
+    if not logged_in:
+        auth_screen(client)
         return
 
-    student = student_picker(course)
-
-    tabs = st.tabs([
-        ":material/upload_file: Upload & Analyze",
-        ":material/flag: Flagged Submissions",
-        ":material/show_chart: Style Trends",
-        ":material/model_training: Retrain Model",
-    ])
-    with tabs[0]:
-        tab_upload(course, student)
-    with tabs[1]:
-        tab_flagged(course)
-    with tabs[2]:
-        tab_style_trends(course)
-    with tabs[3]:
-        tab_retrain(course)
+    try:
+        sidebar(client)
+        show_flash()
+        st.navigation(PAGES).run()
+    except AuthExpired:
+        logout("Your session expired - please log in again.")
+    except ApiUnavailable:
+        st.session_state["api_ready"] = False
+        st.error("Lost the connection to the API. It may be restarting.")
+        st.button("Reconnect", type="primary", on_click=st.rerun)
+    except ApiError as exc:
+        st.error(f"Something went wrong: {exc}")
 
 
-if __name__ == "__main__":
-    main()
+main()

@@ -6,6 +6,7 @@ paraphrase detection needs to catch a *copied paragraph* inside an otherwise
 original essay, not just a whole-document similarity score that would dilute
 the signal.
 """
+
 from __future__ import annotations
 
 import io
@@ -26,23 +27,34 @@ class Chunk:
     end_sentence: int
 
 
+SUPPORTED_EXTENSIONS = ("pdf", "docx", "txt", "md")
+
+
 def extract_text(file_bytes: bytes, filename: str) -> str:
-    """Extract plain text from a PDF, DOCX, or TXT submission."""
+    """Extract plain text from a PDF, DOCX, TXT or Markdown submission.
+
+    Raises ``ValueError`` with a user-presentable message for anything that
+    can't be turned into text (unsupported type, corrupt file, scanned PDF).
+    """
     ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    if ext not in SUPPORTED_EXTENSIONS:
+        raise ValueError(f"Unsupported file type '.{ext}'. Upload a PDF, DOCX, TXT or MD file.")
 
-    if ext == "pdf":
-        reader = PdfReader(io.BytesIO(file_bytes))
-        pages = [page.extract_text() or "" for page in reader.pages]
-        text = "\n".join(pages)
-    elif ext == "docx":
-        doc = Document(io.BytesIO(file_bytes))
-        text = "\n".join(p.text for p in doc.paragraphs)
-    elif ext in ("txt", "md"):
-        text = file_bytes.decode("utf-8", errors="replace")
-    else:
-        raise ValueError(f"Unsupported file type: .{ext}")
+    try:
+        if ext == "pdf":
+            reader = PdfReader(io.BytesIO(file_bytes))
+            text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        elif ext == "docx":
+            text = "\n".join(p.text for p in Document(io.BytesIO(file_bytes)).paragraphs)
+        else:
+            text = file_bytes.decode("utf-8", errors="replace")
+    except Exception as exc:
+        raise ValueError(f"Could not read this {ext.upper()} file - it may be corrupt or password-protected.") from exc
 
-    return _normalize_whitespace(text)
+    text = _normalize_whitespace(text)
+    if not text:
+        raise ValueError("No text could be extracted (is this a scanned/image-only document?).")
+    return text
 
 
 def _normalize_whitespace(text: str) -> str:

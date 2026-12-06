@@ -1,3 +1,21 @@
-from .vector_store import SimilarityMatch, VectorStore, get_embedder
+from .backends import Embedder, LexicalEmbedder, build_embedder
+from .vector_store import (
+    ChunkRef,
+    ChunkRepository,
+    InMemoryChunkRepository,
+    SimilarityMatch,
+    VectorStore,
+    anchored_similarity,
+)
 
-__all__ = ["SimilarityMatch", "VectorStore", "get_embedder"]
+__all__ = [
+    "ChunkRef",
+    "ChunkRepository",
+    "Embedder",
+    "InMemoryChunkRepository",
+    "LexicalEmbedder",
+    "SimilarityMatch",
+    "VectorStore",
+    "anchored_similarity",
+    "build_embedder",
+]

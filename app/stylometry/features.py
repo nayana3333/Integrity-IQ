@@ -9,27 +9,96 @@ THIS student" - which also catches contract cheating / ghostwriting that
 web-similarity search would miss entirely (because the ghostwritten text
 matches nothing online).
 """
+
 from __future__ import annotations
 
 import re
 from collections import Counter
 
-import textstat
-
 from app.ingestion.parser import split_sentences
+
+from .readability import flesch_reading_ease
 
 # A curated function-word list (articles, prepositions, conjunctions,
 # pronouns, common auxiliaries). Deliberately content-free - these words
 # don't change with topic, only with a writer's habits.
 _FUNCTION_WORDS = [
-    "the", "of", "and", "a", "to", "in", "is", "you", "that", "it",
-    "he", "was", "for", "on", "are", "as", "with", "his", "they", "i",
-    "at", "be", "this", "have", "from", "or", "one", "had", "by", "word",
-    "but", "not", "what", "all", "were", "we", "when", "your", "can", "said",
-    "there", "use", "an", "each", "which", "she", "do", "how", "their", "if",
-    "will", "up", "other", "about", "out", "many", "then", "them", "these", "so",
-    "some", "her", "would", "make", "like", "him", "into", "time", "has", "look",
-    "however", "although", "therefore", "moreover", "thus", "furthermore",
+    "the",
+    "of",
+    "and",
+    "a",
+    "to",
+    "in",
+    "is",
+    "you",
+    "that",
+    "it",
+    "he",
+    "was",
+    "for",
+    "on",
+    "are",
+    "as",
+    "with",
+    "his",
+    "they",
+    "i",
+    "at",
+    "be",
+    "this",
+    "have",
+    "from",
+    "or",
+    "one",
+    "had",
+    "by",
+    "word",
+    "but",
+    "not",
+    "what",
+    "all",
+    "were",
+    "we",
+    "when",
+    "your",
+    "can",
+    "said",
+    "there",
+    "use",
+    "an",
+    "each",
+    "which",
+    "she",
+    "do",
+    "how",
+    "their",
+    "if",
+    "will",
+    "up",
+    "other",
+    "about",
+    "out",
+    "many",
+    "then",
+    "them",
+    "these",
+    "so",
+    "some",
+    "her",
+    "would",
+    "make",
+    "like",
+    "him",
+    "into",
+    "time",
+    "has",
+    "look",
+    "however",
+    "although",
+    "therefore",
+    "moreover",
+    "thus",
+    "furthermore",
 ]
 
 FEATURE_NAMES: list[str] = [
@@ -44,7 +113,7 @@ FEATURE_NAMES: list[str] = [
     "avg_paragraph_len",
 ] + [f"fw_{w}" for w in _FUNCTION_WORDS]
 
-_WORD_RE = re.compile(r"[A-Za-z']+")
+_WORD_RE = re.compile(r"[A-Za-z']+")  # shared with fingerprint.py
 
 
 def extract_style_vector(text: str) -> dict[str, float]:
@@ -65,12 +134,7 @@ def extract_style_vector(text: str) -> dict[str, float]:
     avg_word_len = sum(len(w) for w in words) / n_words if words else 0.0
     type_token_ratio = len(set(words)) / n_words if words else 0.0
 
-    try:
-        flesch = textstat.flesch_reading_ease(text) if text.strip() else 0.0
-    except Exception:  # noqa: BLE001 - textstat's syllable counter can raise on
-        # unusual/degenerate input (e.g. no vowels); readability is one signal
-        # of ~15, not worth failing the whole feature vector over.
-        flesch = 0.0
+    flesch = flesch_reading_ease(len(sentences), words)
 
     comma = text.count(",") / n_words * 100
     semicolon = text.count(";") / n_words * 100
@@ -102,4 +166,4 @@ def _std(values: list[float]) -> float:
         return 0.0
     mean = sum(values) / len(values)
     var = sum((v - mean) ** 2 for v in values) / (len(values) - 1)
-    return var ** 0.5
+    return var**0.5

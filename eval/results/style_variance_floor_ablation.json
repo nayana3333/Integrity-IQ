@@ -1,0 +1,111 @@
+{
+  "dataset": "Project Gutenberg (NLTK corpus), 14 books",
+  "trials": 300,
+  "baseline_segments": 3,
+  "results_by_segment_words": {
+    "100": {
+      "legacy": {
+        "roc_auc": 0.5447,
+        "same_author_median_drift": 2.215,
+        "same_author_p90_drift": 19.32,
+        "different_author_median_drift": 2.4
+      },
+      "floor-0.15": {
+        "roc_auc": 0.6899,
+        "same_author_median_drift": 1.268,
+        "same_author_p90_drift": 1.694,
+        "different_author_median_drift": 1.487
+      },
+      "floor-0.25": {
+        "roc_auc": 0.684,
+        "same_author_median_drift": 1.225,
+        "same_author_p90_drift": 1.639,
+        "different_author_median_drift": 1.437
+      },
+      "floor-0.40": {
+        "roc_auc": 0.6823,
+        "same_author_median_drift": 1.178,
+        "same_author_p90_drift": 1.552,
+        "different_author_median_drift": 1.369
+      }
+    },
+    "200": {
+      "legacy": {
+        "roc_auc": 0.5572,
+        "same_author_median_drift": 7.667,
+        "same_author_p90_drift": 52.909,
+        "different_author_median_drift": 9.906
+      },
+      "floor-0.15": {
+        "roc_auc": 0.7657,
+        "same_author_median_drift": 1.07,
+        "same_author_p90_drift": 1.402,
+        "different_author_median_drift": 1.321
+      },
+      "floor-0.25": {
+        "roc_auc": 0.7616,
+        "same_author_median_drift": 1.036,
+        "same_author_p90_drift": 1.339,
+        "different_author_median_drift": 1.267
+      },
+      "floor-0.40": {
+        "roc_auc": 0.7574,
+        "same_author_median_drift": 0.985,
+        "same_author_p90_drift": 1.272,
+        "different_author_median_drift": 1.195
+      }
+    },
+    "350": {
+      "legacy": {
+        "roc_auc": 0.5736,
+        "same_author_median_drift": 6.65,
+        "same_author_p90_drift": 38.238,
+        "different_author_median_drift": 7.924
+      },
+      "floor-0.15": {
+        "roc_auc": 0.8424,
+        "same_author_median_drift": 0.929,
+        "same_author_p90_drift": 1.21,
+        "different_author_median_drift": 1.23
+      },
+      "floor-0.25": {
+        "roc_auc": 0.8461,
+        "same_author_median_drift": 0.888,
+        "same_author_p90_drift": 1.144,
+        "different_author_median_drift": 1.17
+      },
+      "floor-0.40": {
+        "roc_auc": 0.8424,
+        "same_author_median_drift": 0.83,
+        "same_author_p90_drift": 1.078,
+        "different_author_median_drift": 1.092
+      }
+    },
+    "700": {
+      "legacy": {
+        "roc_auc": 0.6296,
+        "same_author_median_drift": 2.556,
+        "same_author_p90_drift": 26.648,
+        "different_author_median_drift": 4.124
+      },
+      "floor-0.15": {
+        "roc_auc": 0.8951,
+        "same_author_median_drift": 0.753,
+        "same_author_p90_drift": 1.057,
+        "different_author_median_drift": 1.139
+      },
+      "floor-0.25": {
+        "roc_auc": 0.8958,
+        "same_author_median_drift": 0.715,
+        "same_author_p90_drift": 0.968,
+        "different_author_median_drift": 1.046
+      },
+      "floor-0.40": {
+        "roc_auc": 0.8882,
+        "same_author_median_drift": 0.658,
+        "same_author_p90_drift": 0.881,
+        "different_author_median_drift": 0.935
+      }
+    }
+  }
+}

@@ -49,6 +49,15 @@ _SEVERITY_PHRASE = {
 }
 
 
+def _probability_text(value: float) -> str:
+    """Model outputs are estimates, never certainties: don't print 0% or 100%."""
+    if value >= 0.995:
+        return ">99%"
+    if value < 0.005:
+        return "<1%"
+    return f"{value:.0%}"
+
+
 @dataclass
 class Report:
     text: str
@@ -143,7 +152,7 @@ Write the instructor-facing report now."""
             parts.append("Similarity: no passage closely matches another student's submission.")
 
         ai_note = "" if ai_is_calibrated else " (uncalibrated heuristic - treat as indicative only)"
-        parts.append(f"AI-generated-text likelihood is estimated at {result.ai_proba:.0%}{ai_note}.")
+        parts.append(f"AI-generated-text likelihood is estimated at {_probability_text(result.ai_proba)}{ai_note}.")
         parts.append(f"Style: {result.style_drift.explain()[0].upper()}{result.style_drift.explain()[1:]}")
         parts.append(
             "This is an automated signal, not a verdict - please review the highlighted passages "

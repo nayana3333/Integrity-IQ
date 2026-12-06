@@ -37,7 +37,14 @@ VERDICT_LABELS = {None: "Awaiting review", "confirmed": "Confirmed", "false_posi
 
 
 def pct(value: float | None) -> str:
-    return "—" if value is None else f"{value:.0%}"
+    """Percent text for a probability; an estimate is never shown as exactly 0% or 100%."""
+    if value is None:
+        return "—"
+    if value >= 0.995:
+        return ">99%"
+    if 0 < value < 0.005:
+        return "<1%"
+    return f"{value:.0%}"
 
 
 def fmt_date(value: str | dt.datetime | None) -> str:

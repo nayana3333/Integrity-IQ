@@ -27,6 +27,7 @@ Usage:
 Writes:
     eval/results/stylometry_detector_metrics.json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -56,9 +57,7 @@ def load_author_comments(min_comments: int, max_rows: int = 600_000) -> dict[str
     import pandas as pd
     from huggingface_hub import hf_hub_download
 
-    path = hf_hub_download(
-        repo_id="manu/eli5_authorship_attribution", repo_type="dataset", filename="eli5_authors.csv"
-    )
+    path = hf_hub_download(repo_id="manu/eli5_authorship_attribution", repo_type="dataset", filename="eli5_authors.csv")
     df = pd.read_csv(path, usecols=["user", "text"], nrows=max_rows, low_memory=False)
     df = df.dropna(subset=["user", "text"])
     df = df[df["text"].str.split().str.len() >= MIN_WORDS]
@@ -86,9 +85,11 @@ def main():
     rng = random.Random(args.seed)
     needed_comments = (BASELINE_DOCS + 1) * args.concat_n
 
-    print(f"Loading ELI5 comments and grouping by author (need >= {needed_comments} qualifying "
-          f"comments/author to build {BASELINE_DOCS} baseline + 1 held-out pseudo-document "
-          f"of {args.concat_n} concatenated comments each)...")
+    print(
+        f"Loading ELI5 comments and grouping by author (need >= {needed_comments} qualifying "
+        f"comments/author to build {BASELINE_DOCS} baseline + 1 held-out pseudo-document "
+        f"of {args.concat_n} concatenated comments each)..."
+    )
     by_author = load_author_comments(min_comments=needed_comments)
     author_ids = list(by_author.keys())
     rng.shuffle(author_ids)

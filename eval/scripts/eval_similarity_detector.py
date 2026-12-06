@@ -21,11 +21,12 @@ ways, on PAWS (Paraphrase Adversaries from Word Scrambling):
    is the more representative one for the actual use case.
 
 Usage:
-    python -m eval.scripts.eval_similarity_detector [--n 600] [--threshold 0.80]
+    python -m eval.scripts.eval_similarity_detector [--backend minilm|onnx|lexical] [--n 600]
 
 Writes:
-    eval/results/similarity_detector_metrics.json
+    eval/results/similarity_detector_<backend>_metrics.json
 """
+
 from __future__ import annotations
 
 import argparse
@@ -44,7 +45,8 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from app.embeddings.vector_store import get_embedder
+from app.core.config import Settings
+from app.embeddings import build_embedder
 
 RESULTS_DIR = Path("eval/results")
 
@@ -58,8 +60,8 @@ def load_paws_pairs(n: int, seed: int = 42):
 
 
 def _score_pairs(embedder, s1: list[str], s2: list[str]) -> np.ndarray:
-    e1 = embedder.encode(s1, normalize_embeddings=True)
-    e2 = embedder.encode(s2, normalize_embeddings=True)
+    e1 = embedder.encode(s1)
+    e2 = embedder.encode(s2)
     return np.sum(e1 * e2, axis=1)  # cosine similarity (vectors are normalized)
 
 
@@ -88,7 +90,8 @@ def _evaluate(y: np.ndarray, similarities: np.ndarray, threshold: float) -> dict
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--n", type=int, default=600)
-    parser.add_argument("--threshold", type=float, default=0.80)
+    parser.add_argument("--backend", choices=["minilm", "onnx", "lexical"], default="minilm")
+    parser.add_argument("--threshold", type=float, default=None, help="default: the backend's own match threshold")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     rng = random.Random(args.seed)
@@ -97,7 +100,8 @@ def main():
     s1, s2, labels = load_paws_pairs(args.n, seed=args.seed)
     y_adversarial = np.array(labels)
 
-    embedder = get_embedder()
+    embedder = build_embedder(Settings(embedding_backend=args.backend))
+    args.threshold = embedder.match_threshold if args.threshold is None else args.threshold
 
     print("Scoring the adversarial task (PAWS's own labels)...")
     adversarial_similarities = _score_pairs(embedder, s1, s2)
@@ -124,7 +128,7 @@ def main():
     realistic_metrics = _evaluate(y_realistic, realistic_similarities, args.threshold)
 
     metrics = {
-        "embedding_model": "all-MiniLM-L6-v2",
+        "embedding_model": embedder.name,
         "dataset": "google-research-datasets/paws (labeled_final, test split)",
         "adversarial_task": {
             "description": "PAWS's own label: genuine paraphrase vs. constructed hard negative "
@@ -142,9 +146,9 @@ def main():
     print(json.dumps(metrics, indent=2))
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    with open(RESULTS_DIR / "similarity_detector_metrics.json", "w") as f:
-        json.dump(metrics, f, indent=2)
-    print(f"\nSaved metrics to {RESULTS_DIR / 'similarity_detector_metrics.json'}")
+    out_path = RESULTS_DIR / f"similarity_detector_{args.backend}_metrics.json"
+    out_path.write_text(json.dumps(metrics, indent=2))
+    print(f"\nSaved metrics to {out_path}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,4 @@
+# Optional: real sentence embeddings via ONNX Runtime (MiniLM, ~90 MB model, no PyTorch).
+# Set EMBEDDING_BACKEND=onnx. Needs more RAM than Render's free tier comfortably gives.
+-r requirements.txt
+fastembed>=0.4,<1

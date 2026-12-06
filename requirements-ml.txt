@@ -1,0 +1,13 @@
+# Optional: full neural stack (MiniLM embeddings + GPT-2 AI-text detector) and the
+# evaluation / training scripts under eval/. Use on a laptop or a >=2 GB host.
+-r requirements.txt
+-r requirements-onnx.txt
+sentence-transformers>=3.1.1
+transformers>=4.45.1
+# Pinned: torch 2.7+ failed with "WinError 1114: DLL initialization routine failed" on the
+# author's Windows machine. 2.6.0 imports cleanly there; loosen if you do not hit this.
+torch==2.6.0
+scikit-learn>=1.5.2
+pandas>=2.2.3
+datasets>=3.0.1
+huggingface-hub>=0.25

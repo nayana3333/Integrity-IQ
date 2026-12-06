@@ -1,25 +1,31 @@
+# Python
 .venv/
+venv/
 __pycache__/
-*.pyc
-.pytest_cache/
+*.py[cod]
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
-# data & models
-eval/datasets/raw/
+# Local databases and uploads
 *.db
 *.sqlite3
-vector_store_data/
-models/*.joblib
-!models/.gitkeep
+*.sqlite3-journal
 
-# env
+# Datasets and downloaded models (large; fetched by the eval scripts)
+eval/datasets/raw/
+# models/ai_detector_*.json are small trained artifacts - commit them.
+
+# Environment / secrets
 .env
+.env.*
+!.env.example
 *.env.local
 
-# OS
+# OS / editors
 .DS_Store
 Thumbs.db
-
-# IDE
 .vscode/
 .idea/

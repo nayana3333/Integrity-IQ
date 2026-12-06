@@ -1,0 +1,5 @@
+# Streamlit dashboard - a thin client; it talks to the API over HTTP only.
+streamlit>=1.50,<2
+plotly>=6.0,<8
+pandas>=2.2
+requests>=2.32

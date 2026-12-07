@@ -5,6 +5,7 @@
 **An adaptive, multi-signal academic-integrity platform — not another string-matching plagiarism scanner.**
 
 [![CI](https://github.com/nayana3333/Integrity-IQ/actions/workflows/ci.yml/badge.svg)](https://github.com/nayana3333/Integrity-IQ/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/live%20demo-Render-46E3B7?logo=render&logoColor=white)](https://integrity-iq-dashboard.onrender.com)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Streamlit](https://img.shields.io/badge/dashboard-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
